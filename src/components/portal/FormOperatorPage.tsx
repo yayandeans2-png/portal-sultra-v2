@@ -88,6 +88,8 @@ import {
   parseUsulanImportFile,
 } from '../../utils/operatorTabExcel';
 import { AnnouncementTicker } from './AnnouncementTicker';
+import { GedungCatalogPickerModal } from './GedungCatalogPickerModal';
+import { getAllGedungRuangNamesByJenjang } from '../../data/gedungRuangCatalog';
 
 type FormTabId = 'identitas' | 'siswa' | 'gedung' | 'peralatan' | 'usulan' | 'ekskul';
 
@@ -271,6 +273,8 @@ export function FormOperatorPage({
     dir: 'asc' | 'desc';
   }>({ key: null, dir: 'asc' });
 
+  const [gedungCatalogOpen, setGedungCatalogOpen] = useState(false);
+
   const kelasOptions = useMemo(
     () => getKelasOptionsByJenjang(identitas.jenjang),
     [identitas.jenjang]
@@ -279,6 +283,34 @@ export function FormOperatorPage({
     () => getSumberTabelPeralatanByJenjang(identitas.jenjang),
     [identitas.jenjang]
   );
+  const gedungCatalogSuggestions = useMemo(
+    () => getAllGedungRuangNamesByJenjang(identitas.jenjang),
+    [identitas.jenjang]
+  );
+
+  const handleAddGedungFromCatalog = (roomNames: string[]) => {
+    if (roomNames.length === 0) return;
+    setGedung((prev) => {
+      const existing = new Set(prev.map((g) => g.jenisRuang.trim().toLowerCase()).filter(Boolean));
+      const additions: GedungRuangRow[] = [];
+      for (const name of roomNames) {
+        const clean = name.trim();
+        if (!clean || existing.has(clean.toLowerCase())) continue;
+        existing.add(clean.toLowerCase());
+        additions.push({
+          id: generateRowId('gdg'),
+          jenisRuang: clean,
+          baik: 0,
+          rusakRingan: 0,
+          rusakSedang: 0,
+          rusakBerat: 0,
+          keterangan: '',
+          linkFotoGdrive: '',
+        });
+      }
+      return [...prev, ...additions];
+    });
+  };
 
   // Daftar gedung/ruang yang sudah diisi operator di Tab 3 (otomatis tampil di Tab 4 Peralatan)
   const gedungRoomsForPeralatan = useMemo(() => {
@@ -2720,6 +2752,14 @@ export function FormOperatorPage({
                   />
                   <button
                     type="button"
+                    onClick={() => setGedungCatalogOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#173B5B] rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    Pilih dari Daftar ({identitas.jenjang})
+                  </button>
+                  <button
+                    type="button"
                     onClick={() =>
                       setGedung((prev) => [
                         ...prev,
@@ -2738,10 +2778,16 @@ export function FormOperatorPage({
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Tambah Gedung / Ruang
+                    Tambah Manual
                   </button>
                 </div>
               </div>
+
+              <datalist id="gedung-ruang-catalog-suggestions">
+                {gedungCatalogSuggestions.map((roomName) => (
+                  <option key={roomName} value={roomName} />
+                ))}
+              </datalist>
 
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <div className="max-h-[480px] overflow-auto">
@@ -2767,19 +2813,27 @@ export function FormOperatorPage({
                       {gedung.length === 0 ? (
                         <tr>
                           <td colSpan={9} className="py-10 px-4 text-center">
-                            <div className="max-w-md mx-auto space-y-2.5">
+                            <div className="max-w-lg mx-auto space-y-2.5">
                               <div className="w-10 h-10 rounded-full bg-slate-100 text-[#1F4E78] flex items-center justify-center mx-auto">
                                 <Building2 className="w-5 h-5" />
                               </div>
                               <p className="text-sm font-semibold text-slate-800">
-                                Belum ada gedung atau ruang yang diinput
+                                Belum ada gedung atau ruang yang dipilih
                               </p>
                               <p className="text-xs text-slate-500 leading-relaxed">
-                                Klik tombol di bawah untuk mulai menginput nama gedung atau ruang
-                                (mis. Ruang Kelas X, Lab Komputer, Ruang Guru, RPS). Gedung/ruang
-                                yang Anda tambahkan akan otomatis muncul di Tab 4 (Peralatan).
+                                Pilih gedung dan ruang sesuai daftar standar satuan pendidikan{' '}
+                                <strong>{identitas.jenjang}</strong> atau tambahkan secara manual.
+                                Gedung/ruang yang dipilih akan otomatis muncul di Tab 4 (Peralatan).
                               </p>
-                              <div className="pt-1">
+                              <div className="pt-1.5 flex flex-wrap items-center justify-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setGedungCatalogOpen(true)}
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#173B5B] rounded-lg transition-colors"
+                                >
+                                  <Building2 className="w-3.5 h-3.5" />
+                                  Pilih dari Daftar Gedung &amp; Ruang ({identitas.jenjang})
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -2796,10 +2850,10 @@ export function FormOperatorPage({
                                       },
                                     ])
                                   }
-                                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-lg transition-colors"
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#1F4E78] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors"
                                 >
                                   <Plus className="w-3.5 h-3.5" />
-                                  Tambah Gedung / Ruang Pertama
+                                  Tambah Manual
                                 </button>
                               </div>
                             </div>
@@ -2820,9 +2874,10 @@ export function FormOperatorPage({
                               <td className="py-1.5 px-2.5">
                                 <input
                                   type="text"
+                                  list="gedung-ruang-catalog-suggestions"
                                   value={row.jenisRuang}
                                   onChange={(e) => handleRenameGedungRuang(row.id, e.target.value)}
-                                  placeholder="Contoh: Ruang Kelas, Lab Komputer, RPS..."
+                                  placeholder="Ketik atau pilih nama gedung/ruang..."
                                   className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
                                 />
                               </td>
@@ -4474,6 +4529,14 @@ export function FormOperatorPage({
           </div>
         </div>
       )}
+
+      <GedungCatalogPickerModal
+        open={gedungCatalogOpen}
+        jenjang={identitas.jenjang}
+        existingRoomNames={gedung.map((g) => g.jenisRuang)}
+        onClose={() => setGedungCatalogOpen(false)}
+        onAddRooms={handleAddGedungFromCatalog}
+      />
     </div>
   );
 }
