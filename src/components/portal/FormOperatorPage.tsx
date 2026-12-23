@@ -8,6 +8,8 @@ import {
   BarChart3,
   Building2,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   Download,
   FileSpreadsheet,
@@ -79,19 +81,17 @@ import {
   downloadEkskulExcelTemplate,
   downloadGedungExcelTemplate,
   downloadIdentitasExcelTemplate,
-  downloadPeralatanExcelTemplate,
   downloadUsulanExcelTemplate,
   parseEkskulImportFile,
   parseGedungImportFile,
   parseIdentitasImportFile,
-  parsePeralatanImportFile,
   parseUsulanImportFile,
 } from '../../utils/operatorTabExcel';
 import { AnnouncementTicker } from './AnnouncementTicker';
 import { GedungCatalogPickerModal } from './GedungCatalogPickerModal';
-import { getAllGedungRuangNamesByJenjang } from '../../data/gedungRuangCatalog';
+import { getGedungGroupNameByRoom } from '../../data/gedungRuangCatalog';
 
-type FormTabId = 'identitas' | 'siswa' | 'gedung' | 'peralatan' | 'usulan' | 'ekskul';
+type FormTabId = 'identitas' | 'siswa' | 'gedung' | 'usulan' | 'ekskul';
 
 function getNisnValidationError(rawNisn: string): string | null {
   const trimmed = (rawNisn || '').trim();
@@ -122,8 +122,7 @@ interface FormOperatorPageProps {
 const FORM_TAB_LABELS: Record<FormTabId, string> = {
   identitas: 'Identitas Sekolah',
   siswa: 'Data Siswa',
-  gedung: 'Gedung & Ruang',
-  peralatan: 'Peralatan',
+  gedung: 'Gedung, Ruang & Peralatan',
   usulan: 'Usulan Kebutuhan',
   ekskul: 'Ekstrakurikuler',
 };
@@ -194,8 +193,7 @@ export function FormOperatorPage({
   const [studentsLockedByAuth, setStudentsLockedByAuth] = useState(false);
   const [gedung, setGedung] = useState<GedungRuangRow[]>([]);
   const [peralatan, setPeralatan] = useState<PeralatanRow[]>([]);
-  const [peralatanRoomFilter, setPeralatanRoomFilter] = useState<string>('ALL');
-  const [peralatanSearch, setPeralatanSearch] = useState<string>('');
+  const [expandedGedungIds, setExpandedGedungIds] = useState<Record<string, boolean>>({});
   const [usulan, setUsulan] = useState<UsulanKebutuhanRow[]>([]);
   const [ekskul, setEkskul] = useState<EkstrakurikulerRow[]>([]);
 
@@ -251,7 +249,6 @@ export function FormOperatorPage({
   const studentTableSectionRef = useRef<HTMLDivElement | null>(null);
   const identitasFileRef = useRef<HTMLInputElement | null>(null);
   const gedungFileRef = useRef<HTMLInputElement | null>(null);
-  const peralatanFileRef = useRef<HTMLInputElement | null>(null);
   const usulanFileRef = useRef<HTMLInputElement | null>(null);
   const ekskulFileRef = useRef<HTMLInputElement | null>(null);
   const [importMode, setImportMode] = useState<'append' | 'replace'>('append');
@@ -281,10 +278,6 @@ export function FormOperatorPage({
   );
   const sumberTabelOptions = useMemo(
     () => getSumberTabelPeralatanByJenjang(identitas.jenjang),
-    [identitas.jenjang]
-  );
-  const gedungCatalogSuggestions = useMemo(
-    () => getAllGedungRuangNamesByJenjang(identitas.jenjang),
     [identitas.jenjang]
   );
 
@@ -363,32 +356,6 @@ export function FormOperatorPage({
     return { grouped, unlinked };
   }, [gedungRoomsForPeralatan, peralatan]);
 
-  const handleRenameGedungRuang = useCallback((rowId: string, nextValue: string) => {
-    setGedung((prev) => {
-      const target = prev.find((g) => g.id === rowId);
-      const oldTrimmed = (target?.jenisRuang || '').trim();
-      const newTrimmed = nextValue.trim();
-      if (oldTrimmed && newTrimmed && oldTrimmed.toLowerCase() !== newTrimmed.toLowerCase()) {
-        const stillExistsOther = prev.some(
-          (g) => g.id !== rowId && g.jenisRuang.trim().toLowerCase() === oldTrimmed.toLowerCase()
-        );
-        if (!stillExistsOther) {
-          setPeralatan((prevAlat) =>
-            prevAlat.map((p) =>
-              (p.ruangInduk || '').trim().toLowerCase() === oldTrimmed.toLowerCase()
-                ? { ...p, ruangInduk: newTrimmed }
-                : p
-            )
-          );
-          setPeralatanRoomFilter((currFilter) =>
-            currFilter === oldTrimmed.toLowerCase() ? newTrimmed.toLowerCase() : currFilter
-          );
-        }
-      }
-      return prev.map((g) => (g.id === rowId ? { ...g, jenisRuang: nextValue } : g));
-    });
-  }, []);
-
   const handleAddPeralatanForRoom = useCallback(
     (namaRuang: string) => {
       setPeralatan((prev) => [
@@ -409,12 +376,50 @@ export function FormOperatorPage({
     [sumberTabelOptions]
   );
 
-  const handleJumpToRoomPeralatan = useCallback((namaRuang: string) => {
-    const key = namaRuang.trim().toLowerCase();
-    setPeralatanSearch('');
-    setPeralatanRoomFilter(key || 'ALL');
-    setActiveTab('peralatan');
+  const isFilledPeralatanRow = useCallback((p: PeralatanRow) => {
+    return (
+      p.namaPeralatan.trim() !== '' ||
+      (Number(p.baik) || 0) > 0 ||
+      (Number(p.rusakSedang) || 0) > 0 ||
+      (Number(p.rusakBerat) || 0) > 0
+    );
   }, []);
+
+  const filledPeralatanTotalCount = useMemo(
+    () => peralatan.filter(isFilledPeralatanRow).length,
+    [peralatan, isFilledPeralatanRow]
+  );
+
+  const handleToggleRoomPeralatan = useCallback(
+    (row: GedungRuangRow) => {
+      const nama = row.jenisRuang.trim();
+      const totalRuang =
+        (Number(row.baik) || 0) +
+        (Number(row.rusakSedang) || 0) +
+        (Number(row.rusakBerat) || 0);
+      if (!nama || totalRuang <= 0) return;
+      const isOpening = !expandedGedungIds[row.id];
+      const key = nama.toLowerCase();
+      setExpandedGedungIds((prev) => ({ ...prev, [row.id]: isOpening }));
+      if (isOpening) {
+        const existingCount = peralatanByRoom.grouped.get(key)?.length ?? 0;
+        if (existingCount === 0) {
+          handleAddPeralatanForRoom(nama);
+        }
+      } else {
+        setPeralatan((prev) =>
+          prev.filter(
+            (p) =>
+              (p.ruangInduk || '').trim().toLowerCase() !== key ||
+              isFilledPeralatanRow(p) ||
+              p.keterangan.trim() !== '' ||
+              p.kelompokKeahlian.trim() !== ''
+          )
+        );
+      }
+    },
+    [expandedGedungIds, handleAddPeralatanForRoom, isFilledPeralatanRow, peralatanByRoom.grouped]
+  );
 
   const [singleStudent, setSingleStudent] = useState<{
     nisn: string;
@@ -562,25 +567,6 @@ export function FormOperatorPage({
     }
   };
 
-  const handleImportPeralatanExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const rows = await parsePeralatanImportFile(file, identitas.jenjang);
-      setPeralatan((prev) => [...prev, ...rows]);
-      setStatusAlert({
-        type: 'success',
-        text: `Berhasil menambahkan ${formatNumber(rows.length)} baris peralatan dari "${file.name}". Klik Simpan Semua Data untuk menyimpan ke database.`,
-      });
-    } catch (err) {
-      setStatusAlert({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Gagal membaca file Excel Peralatan.',
-      });
-    }
-  };
-
   const handleImportUsulanExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -666,8 +652,7 @@ export function FormOperatorPage({
           setLastSavedAt(res.record.updatedAt || null);
           setGedung([...res.record.gedung]);
           setPeralatan([...res.record.peralatan]);
-          setPeralatanRoomFilter('ALL');
-          setPeralatanSearch('');
+          setExpandedGedungIds({});
           setUsulan([...res.record.usulan]);
           setEkskul([...res.record.ekskul]);
           setSchoolHasPassword(Boolean(res.record.passwordEnabled));
@@ -705,8 +690,7 @@ export function FormOperatorPage({
           setLastSavedAt(null);
           setGedung([]);
           setPeralatan([]);
-          setPeralatanRoomFilter('ALL');
-          setPeralatanSearch('');
+          setExpandedGedungIds({});
           setUsulan([]);
           setEkskul([]);
           setSchoolHasPassword(false);
@@ -1200,7 +1184,7 @@ export function FormOperatorPage({
     },
     {
       id: 'gedung',
-      label: '3. Gedung & Ruang',
+      label: '3. Gedung, Ruang & Peralatan',
       count: gedung.reduce(
         (acc, g) => acc + g.baik + g.rusakSedang + g.rusakBerat,
         0
@@ -1208,20 +1192,14 @@ export function FormOperatorPage({
       icon: <Building2 className="w-4 h-4" />,
     },
     {
-      id: 'peralatan',
-      label: '4. Peralatan',
-      count: peralatan.length,
-      icon: <Wrench className="w-4 h-4" />,
-    },
-    {
       id: 'usulan',
-      label: '5. Usulan Kebutuhan',
+      label: '4. Usulan Kebutuhan',
       count: usulan.length,
       icon: <ClipboardList className="w-4 h-4" />,
     },
     {
       id: 'ekskul',
-      label: '6. Ekstrakurikuler',
+      label: '5. Ekstrakurikuler',
       count: ekskul.length,
       icon: <Trophy className="w-4 h-4" />,
     },
@@ -1588,12 +1566,12 @@ export function FormOperatorPage({
         </section>
       )}
 
-      {/* NAVIGASI 6 TAB INPUT DATA */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="bg-[#1F4E78] px-3 sm:px-4 pt-3 border-b-2 border-[#0D6EFD]">
+      {/* NAVIGASI 5 TAB INPUT DATA */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-xs">
+        <div className="bg-[#1F4E78] px-3 sm:px-4 pt-3 border-b-2 border-[#0D6EFD] rounded-t-xl">
           <div className="flex items-center justify-between gap-2 pb-2 px-1">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-sky-200">
-              Menu Pengisian Data — Lengkapi 6 Tab Berikut
+              Menu Pengisian Data — Lengkapi 5 Tab Berikut
             </span>
             <span className="hidden sm:inline text-[11px] text-blue-100/80">
               Klik tab untuk berpindah bagian
@@ -2711,19 +2689,20 @@ export function FormOperatorPage({
           )}
 
           {/* =============================================================== */}
-          {/* TAB 3 — GEDUNG & RUANG                                          */}
+          {/* TAB 3 — GEDUNG, RUANG & PERALATAN                               */}
           {/* =============================================================== */}
           {activeTab === 'gedung' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h4 className="text-sm font-bold text-[#1F4E78]">
-                    Inventarisasi Gedung &amp; Ruang ({formatNumber(gedung.length)} gedung/ruang)
+                    Inventarisasi Gedung, Ruang &amp; Peralatan ({formatNumber(gedung.length)}{' '}
+                    gedung/ruang · {formatNumber(filledPeralatanTotalCount)} jenis alat)
                   </h4>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Tambahkan sendiri nama gedung/ruang yang dimiliki sekolah. Setiap gedung/ruang
-                    yang diisi di sini akan <strong>otomatis tampil di Tab 4 (Peralatan)</strong>{' '}
-                    untuk pengisian alat di dalamnya.
+                    Pilih gedung/ruang dari daftar standar <strong>{identitas.jenjang}</strong>.
+                    Nama gedung/ruang dikunci agar konsisten; isi jumlah ruang terlebih dahulu lalu
+                    klik tombol <strong>Input Peralatan</strong> di bawah nama ruang.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -2753,66 +2732,49 @@ export function FormOperatorPage({
                   <button
                     type="button"
                     onClick={() => setGedungCatalogOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#173B5B] rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <Building2 className="w-3.5 h-3.5" />
-                    Pilih dari Daftar ({identitas.jenjang})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setGedung((prev) => [
-                        ...prev,
-                        {
-                          id: generateRowId('gdg'),
-                          jenisRuang: '',
-                          baik: 0,
-                          rusakRingan: 0,
-                          rusakSedang: 0,
-                          rusakBerat: 0,
-                          keterangan: '',
-                          linkFotoGdrive: '',
-                        },
-                      ])
-                    }
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-lg transition-colors whitespace-nowrap"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    Tambah Manual
+                    <Building2 className="w-3.5 h-3.5" />
+                    Pilih Gedung / Ruang ({identitas.jenjang})
                   </button>
                 </div>
               </div>
 
-              <datalist id="gedung-ruang-catalog-suggestions">
-                {gedungCatalogSuggestions.map((roomName) => (
-                  <option key={roomName} value={roomName} />
-                ))}
-              </datalist>
-
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
-                <div className="max-h-[480px] overflow-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
+              <div className="border border-slate-200 rounded-xl bg-white">
+                <div className="overflow-x-auto lg:overflow-visible">
+                  <table className="w-full text-left border-separate border-spacing-0 text-xs">
+                    <thead className="text-white">
                       <tr>
-                        <th className="py-2.5 px-3 font-semibold min-w-[220px]">
-                          Nama Gedung / Ruang
+                        <th className="sticky top-0 lg:top-16 z-20 bg-[#1F4E78] py-3 px-3 font-semibold min-w-[240px] first:rounded-tl-[11px] border-b border-[#163A59] shadow-xs">
+                          Nama Gedung / Ruang &amp; Peralatan
                         </th>
-                        <th className="py-2.5 px-2 font-semibold w-20 text-center">Baik</th>
-                        <th className="py-2.5 px-2 font-semibold w-20 text-center">R. Sedang</th>
-                        <th className="py-2.5 px-2 font-semibold w-20 text-center">R. Berat</th>
-                        <th className="py-2.5 px-2 font-semibold w-20 text-center">Total</th>
-                        <th className="py-2.5 px-2.5 font-semibold min-w-[150px]">Keterangan</th>
-                        <th className="py-2.5 px-2.5 font-semibold min-w-[170px]">
+                        <th className="sticky top-0 lg:top-16 z-20 bg-[#1F4E78] py-3 px-2 font-semibold w-20 text-center border-b border-[#163A59] shadow-xs">
+                          Baik
+                        </th>
+                        <th className="sticky top-0 lg:top-16 z-20 bg-[#1F4E78] py-3 px-2 font-semibold w-20 text-center border-b border-[#163A59] shadow-xs">
+                          R. Sedang
+                        </th>
+                        <th className="sticky top-0 lg:top-16 z-20 bg-[#1F4E78] py-3 px-2 font-semibold w-20 text-center border-b border-[#163A59] shadow-xs">
+                          R. Berat
+                        </th>
+                        <th className="sticky top-0 lg:top-16 z-20 bg-[#1F4E78] py-3 px-2 font-semibold w-20 text-center border-b border-[#163A59] shadow-xs">
+                          Total
+                        </th>
+                        <th className="sticky top-0 lg:top-16 z-20 bg-[#1F4E78] py-3 px-2.5 font-semibold min-w-[150px] border-b border-[#163A59] shadow-xs">
+                          Keterangan
+                        </th>
+                        <th className="sticky top-0 lg:top-16 z-20 bg-[#1F4E78] py-3 px-2.5 font-semibold min-w-[170px] border-b border-[#163A59] shadow-xs">
                           Link GDrive Foto
                         </th>
-                        <th className="py-2.5 px-2 font-semibold w-28 text-center">Peralatan</th>
-                        <th className="py-2.5 px-2 font-semibold w-12 text-center">Hapus</th>
+                        <th className="sticky top-0 lg:top-16 z-20 bg-[#1F4E78] py-3 px-2 font-semibold w-12 text-center last:rounded-tr-[11px] border-b border-[#163A59] shadow-xs">
+                          Hapus
+                        </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 bg-white">
+                    <tbody className="bg-white [&>tr>td]:border-b [&>tr>td]:border-slate-100">
                       {gedung.length === 0 ? (
                         <tr>
-                          <td colSpan={9} className="py-10 px-4 text-center">
+                          <td colSpan={8} className="py-10 px-4 text-center">
                             <div className="max-w-lg mx-auto space-y-2.5">
                               <div className="w-10 h-10 rounded-full bg-slate-100 text-[#1F4E78] flex items-center justify-center mx-auto">
                                 <Building2 className="w-5 h-5" />
@@ -2822,38 +2784,18 @@ export function FormOperatorPage({
                               </p>
                               <p className="text-xs text-slate-500 leading-relaxed">
                                 Pilih gedung dan ruang sesuai daftar standar satuan pendidikan{' '}
-                                <strong>{identitas.jenjang}</strong> atau tambahkan secara manual.
-                                Gedung/ruang yang dipilih akan otomatis muncul di Tab 4 (Peralatan).
+                                <strong>{identitas.jenjang}</strong>. Setelah dipilih, Anda dapat
+                                mengisi kondisi ruang sekaligus peralatan di dalam masing-masing
+                                ruang secara langsung.
                               </p>
                               <div className="pt-1.5 flex flex-wrap items-center justify-center gap-2">
                                 <button
                                   type="button"
                                   onClick={() => setGedungCatalogOpen(true)}
-                                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#173B5B] rounded-lg transition-colors"
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-lg transition-colors"
                                 >
                                   <Building2 className="w-3.5 h-3.5" />
                                   Pilih dari Daftar Gedung &amp; Ruang ({identitas.jenjang})
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setGedung([
-                                      {
-                                        id: generateRowId('gdg'),
-                                        jenisRuang: '',
-                                        baik: 0,
-                                        rusakRingan: 0,
-                                        rusakSedang: 0,
-                                        rusakBerat: 0,
-                                        keterangan: '',
-                                        linkFotoGdrive: '',
-                                      },
-                                    ])
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#1F4E78] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors"
-                                >
-                                  <Plus className="w-3.5 h-3.5" />
-                                  Tambah Manual
                                 </button>
                               </div>
                             </div>
@@ -2866,24 +2808,82 @@ export function FormOperatorPage({
                             (Number(row.rusakSedang) || 0) +
                             (Number(row.rusakBerat) || 0);
                           const roomKey = row.jenisRuang.trim().toLowerCase();
-                          const linkedCount = roomKey
-                            ? (peralatanByRoom.grouped.get(roomKey)?.length ?? 0)
-                            : 0;
+                          const roomPeralatan = roomKey
+                            ? peralatanByRoom.grouped.get(roomKey) || []
+                            : [];
+                          const linkedCount = roomPeralatan.filter(isFilledPeralatanRow).length;
+                          const roomTotalUnits = roomPeralatan.reduce(
+                            (sum, p) =>
+                              sum +
+                              (Number(p.baik) || 0) +
+                              (Number(p.rusakSedang) || 0) +
+                              (Number(p.rusakBerat) || 0),
+                            0
+                          );
+                          const isExpanded = total > 0 && Boolean(expandedGedungIds[row.id]);
+                          const groupName = getGedungGroupNameByRoom(
+                            identitas.jenjang,
+                            row.jenisRuang
+                          );
+
                           return (
-                            <tr key={row.id} className="hover:bg-slate-50/70">
-                              <td className="py-1.5 px-2.5">
-                                <input
-                                  type="text"
-                                  list="gedung-ruang-catalog-suggestions"
-                                  value={row.jenisRuang}
-                                  onChange={(e) => handleRenameGedungRuang(row.id, e.target.value)}
-                                  placeholder="Ketik atau pilih nama gedung/ruang..."
-                                  className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
-                                />
-                              </td>
-                              {(['baik', 'rusakSedang', 'rusakBerat'] as const).map(
-                                (field) => (
-                                  <td key={field} className="py-1.5 px-1.5">
+                            <React.Fragment key={row.id}>
+                              <tr
+                                className={
+                                  isExpanded
+                                    ? 'bg-[#EEF5FC]/70'
+                                    : 'hover:bg-slate-50/70 transition-colors'
+                                }
+                              >
+                                <td className="py-2.5 px-3 align-top">
+                                  <div className="font-semibold text-slate-900 select-none leading-snug pt-1">
+                                    {row.jenisRuang || '(Tanpa Nama Ruang)'}
+                                  </div>
+                                  {groupName && (
+                                    <div className="text-[11px] text-slate-500 mt-0.5 select-none">
+                                      {groupName}
+                                    </div>
+                                  )}
+                                  {row.jenisRuang.trim() && (
+                                    <div className="mt-2 ml-2.5 pl-2.5 border-l-2 border-[#0D6EFD]/45">
+                                      {total > 0 ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleToggleRoomPeralatan(row)}
+                                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold rounded-md shadow-xs transition-all cursor-pointer whitespace-nowrap ${
+                                            isExpanded
+                                              ? 'bg-[#1F4E78] text-white hover:bg-[#173B5B] ring-1 ring-[#1F4E78]'
+                                              : linkedCount > 0
+                                                ? 'bg-emerald-600 text-white hover:bg-emerald-700 ring-1 ring-emerald-700/20'
+                                                : 'bg-[#0D6EFD] text-white hover:bg-[#0B5ED7] ring-1 ring-[#0D6EFD]/25'
+                                          }`}
+                                          title="Buka atau tutup input peralatan untuk ruang ini"
+                                        >
+                                          <Wrench className="w-3 h-3" />
+                                          {isExpanded
+                                            ? linkedCount > 0
+                                              ? `Tutup Peralatan (${linkedCount})`
+                                              : 'Tutup Peralatan'
+                                            : linkedCount > 0
+                                              ? `${linkedCount} Peralatan`
+                                              : 'Input Peralatan'}
+                                          {isExpanded ? (
+                                            <ChevronUp className="w-3 h-3" />
+                                          ) : (
+                                            <ChevronDown className="w-3 h-3" />
+                                          )}
+                                        </button>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 italic select-none">
+                                          <Lock className="w-3 h-3" />
+                                          Isi jumlah ruang dulu untuk input peralatan
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </td>
+                                {(['baik', 'rusakSedang', 'rusakBerat'] as const).map((field) => (
+                                  <td key={field} className="py-2.5 px-1.5 align-top">
                                     <input
                                       type="number"
                                       inputMode="numeric"
@@ -2908,76 +2908,305 @@ export function FormOperatorPage({
                                           )
                                         )
                                       }
-                                      className="w-full px-1.5 py-1.5 text-xs text-center font-mono tabular-nums placeholder:text-slate-400 border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
+                                      className="w-full px-1.5 py-1.5 text-xs text-center font-mono tabular-nums placeholder:text-slate-400 bg-white border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
                                     />
                                   </td>
-                                )
-                              )}
-                              <td className="py-1.5 px-2 text-center font-mono tabular-nums font-bold text-[#1F4E78] bg-slate-50">
-                                {formatNumber(total)}
-                              </td>
-                              <td className="py-1.5 px-2">
-                                <input
-                                  type="text"
-                                  value={row.keterangan}
-                                  onChange={(e) =>
-                                    setGedung((prev) =>
-                                      prev.map((g) =>
-                                        g.id === row.id
-                                          ? { ...g, keterangan: e.target.value }
-                                          : g
+                                ))}
+                                <td className="py-2.5 px-2 text-center font-mono tabular-nums font-bold text-[#1F4E78] bg-slate-50 align-top">
+                                  <div className="pt-1.5">{formatNumber(total)}</div>
+                                </td>
+                                <td className="py-2.5 px-2 align-top">
+                                  <input
+                                    type="text"
+                                    value={row.keterangan}
+                                    onChange={(e) =>
+                                      setGedung((prev) =>
+                                        prev.map((g) =>
+                                          g.id === row.id
+                                            ? { ...g, keterangan: e.target.value }
+                                            : g
+                                        )
                                       )
-                                    )
-                                  }
-                                  placeholder="Catatan kondisi..."
-                                  className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
-                                />
-                              </td>
-                              <td className="py-1.5 px-2">
-                                <input
-                                  type="url"
-                                  value={row.linkFotoGdrive}
-                                  onChange={(e) =>
-                                    setGedung((prev) =>
-                                      prev.map((g) =>
-                                        g.id === row.id
-                                          ? { ...g, linkFotoGdrive: e.target.value }
-                                          : g
+                                    }
+                                    placeholder="Catatan kondisi..."
+                                    className="w-full px-2 py-1.5 text-xs bg-white border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
+                                  />
+                                </td>
+                                <td className="py-2.5 px-2 align-top">
+                                  <input
+                                    type="url"
+                                    value={row.linkFotoGdrive}
+                                    onChange={(e) =>
+                                      setGedung((prev) =>
+                                        prev.map((g) =>
+                                          g.id === row.id
+                                            ? { ...g, linkFotoGdrive: e.target.value }
+                                            : g
+                                        )
                                       )
-                                    )
-                                  }
-                                  placeholder="https://drive.google.com/..."
-                                  className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
-                                />
-                              </td>
-                              <td className="py-1.5 px-2 text-center whitespace-nowrap">
-                                {row.jenisRuang.trim() ? (
+                                    }
+                                    placeholder="https://drive.google.com/..."
+                                    className="w-full px-2 py-1.5 text-xs bg-white border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
+                                  />
+                                </td>
+                                <td className="py-2.5 px-2 text-center align-top">
                                   <button
                                     type="button"
-                                    onClick={() => handleJumpToRoomPeralatan(row.jenisRuang)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#1F4E78] bg-[#EEF5FC] hover:bg-[#DDEBF8] border border-[#1F4E78]/20 rounded transition-colors"
-                                    title="Buka Tab Peralatan untuk ruang ini"
+                                    onClick={() => {
+                                      setGedung((prev) => prev.filter((g) => g.id !== row.id));
+                                      setExpandedGedungIds((prev) => {
+                                        if (!prev[row.id]) return prev;
+                                        const next = { ...prev };
+                                        delete next[row.id];
+                                        return next;
+                                      });
+                                    }}
+                                    className="p-1.5 text-slate-400 hover:text-red-600 transition-colors"
+                                    aria-label="Hapus baris ruang"
                                   >
-                                    <Wrench className="w-3 h-3" />
-                                    {linkedCount > 0 ? `${linkedCount} alat` : 'Isi Alat'}
+                                    <Trash2 className="w-3.5 h-3.5" />
                                   </button>
-                                ) : (
-                                  <span className="text-[11px] text-slate-400">Isi nama dulu</span>
-                                )}
-                              </td>
-                              <td className="py-1.5 px-2 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setGedung((prev) => prev.filter((g) => g.id !== row.id))
-                                  }
-                                  className="p-1 text-slate-400 hover:text-red-600 transition-colors"
-                                  aria-label="Hapus baris ruang"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </td>
-                            </tr>
+                                </td>
+                              </tr>
+
+                              {isExpanded && roomKey && (
+                                <tr className="bg-slate-50/90">
+                                  <td
+                                    colSpan={8}
+                                    className="p-3 sm:p-3.5 border-l-4 border-l-[#0D6EFD] bg-[#F8FBFF]"
+                                  >
+                                    <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-2xs">
+                                      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-[#EEF5FC] border-b border-slate-200">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <Wrench className="w-3.5 h-3.5 text-[#1F4E78] shrink-0" />
+                                          <span className="text-xs font-bold text-[#1F4E78] truncate">
+                                            Peralatan di: {row.jenisRuang}
+                                          </span>
+                                          <span className="text-[11px] text-slate-600 whitespace-nowrap">
+                                            ({formatNumber(linkedCount)} jenis ·{' '}
+                                            {formatNumber(roomTotalUnits)} unit)
+                                          </span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAddPeralatanForRoom(row.jenisRuang)}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-md transition-colors whitespace-nowrap"
+                                        >
+                                          <Plus className="w-3.5 h-3.5" />
+                                          Tambah Alat di Ruang Ini
+                                        </button>
+                                      </div>
+
+                                      {roomPeralatan.length === 0 ? (
+                                        <div className="px-4 py-4 text-center text-xs text-slate-500">
+                                          Belum ada peralatan di{' '}
+                                          <strong className="text-slate-700">
+                                            {row.jenisRuang}
+                                          </strong>
+                                          . Klik <strong>+ Tambah Alat di Ruang Ini</strong> untuk
+                                          menambahkan.
+                                        </div>
+                                      ) : (
+                                        <div className="overflow-x-auto">
+                                          <table className="w-full text-left border-collapse text-xs">
+                                            <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                                              <tr>
+                                                {sumberTabelOptions.length > 1 && (
+                                                  <th className="py-2 px-2.5 font-semibold w-40">
+                                                    Sumber Tabel
+                                                  </th>
+                                                )}
+                                                {identitas.jenjang !== 'SMA' && (
+                                                  <th className="py-2 px-2.5 font-semibold min-w-[140px]">
+                                                    Kelompok / Keahlian
+                                                  </th>
+                                                )}
+                                                <th className="py-2 px-2.5 font-semibold min-w-[190px]">
+                                                  Nama Peralatan
+                                                </th>
+                                                <th className="py-2 px-2 font-semibold w-20 text-center">
+                                                  Baik
+                                                </th>
+                                                <th className="py-2 px-2 font-semibold w-20 text-center">
+                                                  R. Sedang
+                                                </th>
+                                                <th className="py-2 px-2 font-semibold w-20 text-center">
+                                                  R. Berat
+                                                </th>
+                                                <th className="py-2 px-2 font-semibold w-20 text-center">
+                                                  Jumlah
+                                                </th>
+                                                <th className="py-2 px-2.5 font-semibold min-w-[150px]">
+                                                  Keterangan
+                                                </th>
+                                                <th className="py-2 px-2 font-semibold w-12 text-center">
+                                                  Hapus
+                                                </th>
+                                              </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100 bg-white">
+                                              {roomPeralatan.map((alat) => {
+                                                const jumlah =
+                                                  (Number(alat.baik) || 0) +
+                                                  (Number(alat.rusakSedang) || 0) +
+                                                  (Number(alat.rusakBerat) || 0);
+                                                return (
+                                                  <tr key={alat.id} className="hover:bg-slate-50/70">
+                                                    {sumberTabelOptions.length > 1 && (
+                                                      <td className="py-1.5 px-2">
+                                                        <select
+                                                          value={alat.sumberTabel}
+                                                          onChange={(e) =>
+                                                            setPeralatan((prev) =>
+                                                              prev.map((p) =>
+                                                                p.id === alat.id
+                                                                  ? {
+                                                                      ...p,
+                                                                      sumberTabel: e.target.value,
+                                                                    }
+                                                                  : p
+                                                              )
+                                                            )
+                                                          }
+                                                          className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded bg-white outline-none"
+                                                        >
+                                                          {sumberTabelOptions.map((s) => (
+                                                            <option key={s} value={s}>
+                                                              {s}
+                                                            </option>
+                                                          ))}
+                                                        </select>
+                                                      </td>
+                                                    )}
+                                                    {identitas.jenjang !== 'SMA' && (
+                                                      <td className="py-1.5 px-2">
+                                                        <input
+                                                          type="text"
+                                                          value={alat.kelompokKeahlian}
+                                                          onChange={(e) =>
+                                                            setPeralatan((prev) =>
+                                                              prev.map((p) =>
+                                                                p.id === alat.id
+                                                                  ? {
+                                                                      ...p,
+                                                                      kelompokKeahlian:
+                                                                        e.target.value,
+                                                                    }
+                                                                  : p
+                                                              )
+                                                            )
+                                                          }
+                                                          placeholder="Umum / TIK / TKJ..."
+                                                          className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
+                                                        />
+                                                      </td>
+                                                    )}
+                                                    <td className="py-1.5 px-2">
+                                                      <input
+                                                        type="text"
+                                                        value={alat.namaPeralatan}
+                                                        onChange={(e) =>
+                                                          setPeralatan((prev) =>
+                                                            prev.map((p) =>
+                                                              p.id === alat.id
+                                                                ? {
+                                                                    ...p,
+                                                                    namaPeralatan: e.target.value,
+                                                                  }
+                                                                : p
+                                                            )
+                                                          )
+                                                        }
+                                                        placeholder="Komputer PC, Meja, Proyektor..."
+                                                        className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
+                                                      />
+                                                    </td>
+                                                    {(
+                                                      ['baik', 'rusakSedang', 'rusakBerat'] as const
+                                                    ).map((field) => (
+                                                      <td key={field} className="py-1.5 px-1.5">
+                                                        <input
+                                                          type="number"
+                                                          inputMode="numeric"
+                                                          min={0}
+                                                          placeholder="0"
+                                                          value={
+                                                            alat[field] === 0 ? '' : alat[field]
+                                                          }
+                                                          onChange={(e) =>
+                                                            setPeralatan((prev) =>
+                                                              prev.map((p) =>
+                                                                p.id === alat.id
+                                                                  ? {
+                                                                      ...p,
+                                                                      [field]:
+                                                                        e.target.value === ''
+                                                                          ? 0
+                                                                          : Math.max(
+                                                                              0,
+                                                                              parseInt(
+                                                                                e.target.value,
+                                                                                10
+                                                                              ) || 0
+                                                                            ),
+                                                                    }
+                                                                  : p
+                                                              )
+                                                            )
+                                                          }
+                                                          className="w-full px-1.5 py-1.5 text-xs text-center font-mono tabular-nums placeholder:text-slate-400 border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
+                                                        />
+                                                      </td>
+                                                    ))}
+                                                    <td className="py-1.5 px-2 text-center font-mono tabular-nums font-bold text-[#1F4E78] bg-slate-50">
+                                                      {formatNumber(jumlah)}
+                                                    </td>
+                                                    <td className="py-1.5 px-2">
+                                                      <input
+                                                        type="text"
+                                                        value={alat.keterangan}
+                                                        onChange={(e) =>
+                                                          setPeralatan((prev) =>
+                                                            prev.map((p) =>
+                                                              p.id === alat.id
+                                                                ? {
+                                                                    ...p,
+                                                                    keterangan: e.target.value,
+                                                                  }
+                                                                : p
+                                                            )
+                                                          )
+                                                        }
+                                                        placeholder="Catatan..."
+                                                        className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
+                                                      />
+                                                    </td>
+                                                    <td className="py-1.5 px-2 text-center">
+                                                      <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                          setPeralatan((prev) =>
+                                                            prev.filter((p) => p.id !== alat.id)
+                                                          )
+                                                        }
+                                                        className="p-1 text-slate-400 hover:text-red-600 transition-colors"
+                                                        aria-label="Hapus baris peralatan"
+                                                      >
+                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                      </button>
+                                                    </td>
+                                                  </tr>
+                                                );
+                                              })}
+                                            </tbody>
+                                          </table>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
                           );
                         })
                       )}
@@ -2985,439 +3214,20 @@ export function FormOperatorPage({
                   </table>
                 </div>
               </div>
-            </div>
-          )}
 
-          {/* =============================================================== */}
-          {/* TAB 4 — PERALATAN (OTOMATIS TERHUBUNG DARI TAB 3 GEDUNG/RUANG)  */}
-          {/* =============================================================== */}
-          {activeTab === 'peralatan' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h4 className="text-sm font-bold text-[#1F4E78]">
-                    Inventarisasi Peralatan per Gedung / Ruang ({identitas.jenjang})
-                  </h4>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Daftar gedung/ruang tampil otomatis dari <strong>Tab 3 (Gedung &amp; Ruang)</strong>.
-                    Tambahkan peralatan yang ada di masing-masing ruang. Sumber tabel:{' '}
-                    <strong>{sumberTabelOptions.join(' · ')}</strong>.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => downloadPeralatanExcelTemplate(identitas.jenjang, gedung)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 shadow-sm ring-1 ring-amber-700/20 rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Unduh Template Excel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => peralatanFileRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    Import Excel
-                  </button>
-                  <input
-                    ref={peralatanFileRef}
-                    type="file"
-                    accept=".xlsx,.xls,.csv"
-                    className="hidden"
-                    onChange={(e) => void handleImportPeralatanExcel(e)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('gedung')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1F4E78] bg-[#EEF5FC] hover:bg-[#DDEBF8] border border-[#1F4E78]/20 rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <Building2 className="w-3.5 h-3.5" />
-                    Kelola Gedung / Ruang
-                  </button>
-                </div>
-              </div>
-
-              {gedungRoomsForPeralatan.length === 0 ? (
-                <div className="border border-dashed border-slate-300 bg-slate-50/70 rounded-xl p-8 text-center space-y-3">
-                  <div className="w-11 h-11 rounded-full bg-white border border-slate-200 text-[#1F4E78] flex items-center justify-center mx-auto shadow-xs">
-                    <Building2 className="w-5 h-5" />
-                  </div>
-                  <div className="max-w-md mx-auto space-y-1">
-                    <p className="text-sm font-bold text-slate-800">
-                      Belum ada Gedung / Ruang dari Tab 3
-                    </p>
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      Silakan isi nama gedung atau ruang terlebih dahulu di{' '}
-                      <strong>Tab 3 (Gedung &amp; Ruang)</strong>. Setelah diisi, seluruh
-                      gedung/ruang tersebut akan otomatis muncul di sini untuk pengisian daftar
-                      peralatannya.
-                    </p>
-                  </div>
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('gedung')}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-lg transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Buka Tab 3: Input Gedung &amp; Ruang
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {/* Toolbar Filter Ruang & Pencarian */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-slate-50 border border-slate-200 rounded-xl p-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={
-                          peralatanRoomFilter === 'ALL' ||
-                          gedungRoomsForPeralatan.some((r) => r.key === peralatanRoomFilter)
-                            ? peralatanRoomFilter
-                            : 'ALL'
-                        }
-                        onChange={(e) => setPeralatanRoomFilter(e.target.value)}
-                        aria-label="Filter gedung atau ruang"
-                        className="px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg focus:border-[#0D6EFD] outline-none"
-                      >
-                        <option value="ALL">
-                          Semua Gedung / Ruang ({formatNumber(gedungRoomsForPeralatan.length)})
-                        </option>
-                        {gedungRoomsForPeralatan.map((room) => {
-                          const cnt = peralatanByRoom.grouped.get(room.key)?.length ?? 0;
-                          return (
-                            <option key={room.key} value={room.key}>
-                              {room.namaRuang} ({cnt} jenis alat)
-                            </option>
-                          );
-                        })}
-                      </select>
-
-                      {(peralatanRoomFilter !== 'ALL' || peralatanSearch.trim() !== '') && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPeralatanRoomFilter('ALL');
-                            setPeralatanSearch('');
-                          }}
-                          className="text-xs font-semibold text-[#0D6EFD] hover:underline px-1.5"
-                        >
-                          Tampilkan Semua
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="relative w-full sm:w-64">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={peralatanSearch}
-                        onChange={(e) => setPeralatanSearch(e.target.value)}
-                        placeholder="Cari ruang atau nama alat..."
-                        className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:border-[#0D6EFD] outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Daftar Kartu Otomatis per Gedung / Ruang dari Tab 3 */}
-                  <div className="space-y-4">
-                    {(() => {
-                      const activeRoomFilter =
-                        peralatanRoomFilter === 'ALL' ||
-                        gedungRoomsForPeralatan.some((r) => r.key === peralatanRoomFilter)
-                          ? peralatanRoomFilter
-                          : 'ALL';
-                      const q = peralatanSearch.trim().toLowerCase();
-                      const visibleRooms = gedungRoomsForPeralatan.filter((room) => {
-                        if (activeRoomFilter !== 'ALL' && room.key !== activeRoomFilter) {
-                          return false;
-                        }
-                        if (!q) return true;
-                        if (room.namaRuang.toLowerCase().includes(q)) return true;
-                        const roomAlat = peralatanByRoom.grouped.get(room.key) || [];
-                        return roomAlat.some(
-                          (p) =>
-                            p.namaPeralatan.toLowerCase().includes(q) ||
-                            p.kelompokKeahlian.toLowerCase().includes(q) ||
-                            p.keterangan.toLowerCase().includes(q)
-                        );
-                      });
-
-                      if (visibleRooms.length === 0) {
-                        return (
-                          <div className="border border-slate-200 rounded-xl bg-white p-6 text-center text-xs text-slate-500">
-                            Tidak ada gedung/ruang atau peralatan yang cocok dengan pencarian{' '}
-                            <strong>&ldquo;{peralatanSearch}&rdquo;</strong>.
-                          </div>
-                        );
-                      }
-
-                      return visibleRooms.map((room) => {
-                        const allRoomRows = peralatanByRoom.grouped.get(room.key) || [];
-                        const roomMatchesSearch = !q || room.namaRuang.toLowerCase().includes(q);
-                        const displayRows = roomMatchesSearch
-                          ? allRoomRows
-                          : allRoomRows.filter(
-                              (p) =>
-                                p.namaPeralatan.toLowerCase().includes(q) ||
-                                p.kelompokKeahlian.toLowerCase().includes(q) ||
-                                p.keterangan.toLowerCase().includes(q)
-                            );
-                        const roomTotalUnits = allRoomRows.reduce(
-                          (sum, p) =>
-                            sum +
-                            (Number(p.baik) || 0) +
-                            (Number(p.rusakSedang) || 0) +
-                            (Number(p.rusakBerat) || 0),
-                          0
-                        );
-
-                        return (
-                          <div
-                            key={room.key}
-                            className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 bg-[#F4F8FC] border-b border-slate-200">
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <div className="w-8 h-8 rounded-lg bg-[#1F4E78] text-white flex items-center justify-center shrink-0">
-                                  <Building2 className="w-4 h-4" />
-                                </div>
-                                <div className="min-w-0">
-                                  <h5 className="text-xs sm:text-sm font-bold text-[#1F4E78] truncate">
-                                    {room.namaRuang}
-                                  </h5>
-                                  <p className="text-[11px] text-slate-600">
-                                    {room.totalRuang > 0
-                                      ? `${formatNumber(room.totalRuang)} ruang di Tab 3`
-                                      : 'Terdaftar di Tab 3'}{' '}
-                                    ·{' '}
-                                    <span className="font-semibold text-slate-800">
-                                      {formatNumber(allRoomRows.length)} jenis alat
-                                    </span>{' '}
-                                    ({formatNumber(roomTotalUnits)} unit)
-                                  </p>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleAddPeralatanForRoom(room.namaRuang)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-lg transition-colors whitespace-nowrap"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                Tambah Alat di Ruang Ini
-                              </button>
-                            </div>
-
-                            {displayRows.length === 0 ? (
-                              <div className="px-4 py-5 text-center text-xs text-slate-500 bg-white">
-                                Belum ada peralatan yang dicatat di{' '}
-                                <strong className="text-slate-700">{room.namaRuang}</strong>. Klik{' '}
-                                <strong>+ Tambah Alat di Ruang Ini</strong> untuk menambahkan.
-                              </div>
-                            ) : (
-                              <div className="overflow-x-auto">
-                                <table className="w-full text-left border-collapse text-xs">
-                                  <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
-                                    <tr>
-                                      {sumberTabelOptions.length > 1 && (
-                                        <th className="py-2 px-2.5 font-semibold w-40">
-                                          Sumber Tabel
-                                        </th>
-                                      )}
-                                      {identitas.jenjang !== 'SMA' && (
-                                        <th className="py-2 px-2.5 font-semibold min-w-[140px]">
-                                          Kelompok / Keahlian
-                                        </th>
-                                      )}
-                                      <th className="py-2 px-2.5 font-semibold min-w-[190px]">
-                                        Nama Peralatan
-                                      </th>
-                                      <th className="py-2 px-2 font-semibold w-20 text-center">
-                                        Baik
-                                      </th>
-                                      <th className="py-2 px-2 font-semibold w-20 text-center">
-                                        R. Sedang
-                                      </th>
-                                      <th className="py-2 px-2 font-semibold w-20 text-center">
-                                        R. Berat
-                                      </th>
-                                      <th className="py-2 px-2 font-semibold w-20 text-center">
-                                        Jumlah
-                                      </th>
-                                      <th className="py-2 px-2.5 font-semibold min-w-[150px]">
-                                        Keterangan
-                                      </th>
-                                      <th className="py-2 px-2 font-semibold w-12 text-center">
-                                        Hapus
-                                      </th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-slate-100 bg-white">
-                                    {displayRows.map((row) => {
-                                      const jumlah =
-                                        (Number(row.baik) || 0) +
-                                        (Number(row.rusakSedang) || 0) +
-                                        (Number(row.rusakBerat) || 0);
-                                      return (
-                                        <tr key={row.id} className="hover:bg-slate-50/70">
-                                          {sumberTabelOptions.length > 1 && (
-                                            <td className="py-1.5 px-2">
-                                              <select
-                                                value={row.sumberTabel}
-                                                onChange={(e) =>
-                                                  setPeralatan((prev) =>
-                                                    prev.map((p) =>
-                                                      p.id === row.id
-                                                        ? { ...p, sumberTabel: e.target.value }
-                                                        : p
-                                                    )
-                                                  )
-                                                }
-                                                className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded bg-white outline-none"
-                                              >
-                                                {sumberTabelOptions.map((s) => (
-                                                  <option key={s} value={s}>
-                                                    {s}
-                                                  </option>
-                                                ))}
-                                              </select>
-                                            </td>
-                                          )}
-                                          {identitas.jenjang !== 'SMA' && (
-                                            <td className="py-1.5 px-2">
-                                              <input
-                                                type="text"
-                                                value={row.kelompokKeahlian}
-                                                onChange={(e) =>
-                                                  setPeralatan((prev) =>
-                                                    prev.map((p) =>
-                                                      p.id === row.id
-                                                        ? { ...p, kelompokKeahlian: e.target.value }
-                                                        : p
-                                                    )
-                                                  )
-                                                }
-                                                placeholder="Umum / TIK / TKJ..."
-                                                className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
-                                              />
-                                            </td>
-                                          )}
-                                          <td className="py-1.5 px-2">
-                                            <input
-                                              type="text"
-                                              value={row.namaPeralatan}
-                                              onChange={(e) =>
-                                                setPeralatan((prev) =>
-                                                  prev.map((p) =>
-                                                    p.id === row.id
-                                                      ? { ...p, namaPeralatan: e.target.value }
-                                                      : p
-                                                  )
-                                                )
-                                              }
-                                              placeholder="Komputer PC, Meja, Proyektor..."
-                                              className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
-                                            />
-                                          </td>
-                                          {(['baik', 'rusakSedang', 'rusakBerat'] as const).map(
-                                            (field) => (
-                                              <td key={field} className="py-1.5 px-1.5">
-                                                <input
-                                                  type="number"
-                                                  inputMode="numeric"
-                                                  min={0}
-                                                  placeholder="0"
-                                                  value={row[field] === 0 ? '' : row[field]}
-                                                  onChange={(e) =>
-                                                    setPeralatan((prev) =>
-                                                      prev.map((p) =>
-                                                        p.id === row.id
-                                                          ? {
-                                                              ...p,
-                                                              [field]:
-                                                                e.target.value === ''
-                                                                  ? 0
-                                                                  : Math.max(
-                                                                      0,
-                                                                      parseInt(
-                                                                        e.target.value,
-                                                                        10
-                                                                      ) || 0
-                                                                    ),
-                                                            }
-                                                          : p
-                                                      )
-                                                    )
-                                                  }
-                                                  className="w-full px-1.5 py-1.5 text-xs text-center font-mono tabular-nums placeholder:text-slate-400 border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
-                                                />
-                                              </td>
-                                            )
-                                          )}
-                                          <td className="py-1.5 px-2 text-center font-mono tabular-nums font-bold text-[#1F4E78] bg-slate-50">
-                                            {formatNumber(jumlah)}
-                                          </td>
-                                          <td className="py-1.5 px-2">
-                                            <input
-                                              type="text"
-                                              value={row.keterangan}
-                                              onChange={(e) =>
-                                                setPeralatan((prev) =>
-                                                  prev.map((p) =>
-                                                    p.id === row.id
-                                                      ? { ...p, keterangan: e.target.value }
-                                                      : p
-                                                  )
-                                                )
-                                              }
-                                              placeholder="Catatan..."
-                                              className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
-                                            />
-                                          </td>
-                                          <td className="py-1.5 px-2 text-center">
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                setPeralatan((prev) =>
-                                                  prev.filter((p) => p.id !== row.id)
-                                                )
-                                              }
-                                              className="p-1 text-slate-400 hover:text-red-600 transition-colors"
-                                              aria-label="Hapus baris peralatan"
-                                            >
-                                              <Trash2 className="w-3.5 h-3.5" />
-                                            </button>
-                                          </td>
-                                        </tr>
-                                      );
-                                    })}
-                                  </tbody>
-                                </table>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      });
-                    })()}
-                  </div>
-                </>
-              )}
-
-              {/* Bagian Peralatan Lama / Import yang Nama Ruangnya Belum Ada di Tab 3 */}
+              {/* Peralatan Lama yang Ruangnya Belum Terdaftar (hanya muncul bila ada data lama) */}
               {peralatanByRoom.unlinked.length > 0 && (
                 <div className="border border-amber-300 rounded-xl overflow-hidden bg-white">
                   <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-amber-50 border-b border-amber-200">
                     <div>
                       <h5 className="text-xs font-bold text-amber-900">
-                        Peralatan di Ruang Belum Terdaftar di Tab 3 (
-                        {formatNumber(peralatanByRoom.unlinked.length)} baris)
+                        Peralatan Belum Terhubung ke Ruang ({formatNumber(peralatanByRoom.unlinked.length)}{' '}
+                        baris)
                       </h5>
                       <p className="text-[11px] text-amber-800 mt-0.5">
-                        Data peralatan berikut berasal dari data sebelumnya atau import Excel yang
-                        nama ruangnya belum ada di Tab 3. Pilih ruang tujuan atau daftarkan ruangnya
-                        ke Tab 3.
+                        Data peralatan lama berikut belum terhubung ke baris gedung/ruang di atas.
+                        Pindahkan ke salah satu ruang yang sudah dipilih, daftarkan ruangnya, atau
+                        hapus jika tidak diperlukan.
                       </p>
                     </div>
                   </div>
@@ -3425,12 +3235,8 @@ export function FormOperatorPage({
                     <table className="w-full text-left border-collapse text-xs">
                       <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
                         <tr>
-                          <th className="py-2 px-2.5 font-semibold w-40">Sumber Tabel</th>
-                          <th className="py-2 px-2.5 font-semibold min-w-[200px]">
-                            Ruang Induk / Pindahkan ke Ruang Tab 3
-                          </th>
-                          <th className="py-2 px-2.5 font-semibold min-w-[140px]">
-                            Kelompok / Keahlian
+                          <th className="py-2 px-2.5 font-semibold min-w-[210px]">
+                            Pindahkan ke Gedung / Ruang
                           </th>
                           <th className="py-2 px-2.5 font-semibold min-w-[170px]">
                             Nama Peralatan
@@ -3452,27 +3258,6 @@ export function FormOperatorPage({
                           const trimmedRuang = (row.ruangInduk || '').trim();
                           return (
                             <tr key={row.id} className="hover:bg-slate-50/70">
-                              <td className="py-1.5 px-2">
-                                <select
-                                  value={row.sumberTabel}
-                                  onChange={(e) =>
-                                    setPeralatan((prev) =>
-                                      prev.map((p) =>
-                                        p.id === row.id
-                                          ? { ...p, sumberTabel: e.target.value }
-                                          : p
-                                      )
-                                    )
-                                  }
-                                  className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded bg-white outline-none"
-                                >
-                                  {sumberTabelOptions.map((s) => (
-                                    <option key={s} value={s}>
-                                      {s}
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
                               <td className="py-1.5 px-2 space-y-1">
                                 {gedungRoomsForPeralatan.length > 0 ? (
                                   <select
@@ -3490,8 +3275,8 @@ export function FormOperatorPage({
                                   >
                                     <option value="">
                                       {trimmedRuang
-                                        ? `${trimmedRuang} (pilih ruang Tab 3...)`
-                                        : '-- Pilih Ruang dari Tab 3 --'}
+                                        ? `${trimmedRuang} (pindahkan ke...)`
+                                        : '-- Pilih Gedung / Ruang --'}
                                     </option>
                                     {gedungRoomsForPeralatan.map((r) => (
                                       <option key={r.key} value={r.namaRuang}>
@@ -3500,21 +3285,9 @@ export function FormOperatorPage({
                                     ))}
                                   </select>
                                 ) : (
-                                  <input
-                                    type="text"
-                                    value={row.ruangInduk}
-                                    onChange={(e) =>
-                                      setPeralatan((prev) =>
-                                        prev.map((p) =>
-                                          p.id === row.id
-                                            ? { ...p, ruangInduk: e.target.value }
-                                            : p
-                                        )
-                                      )
-                                    }
-                                    placeholder="Nama ruang..."
-                                    className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
-                                  />
+                                  <span className="text-[11px] text-slate-600">
+                                    {trimmedRuang || '(Belum ada ruang)'}
+                                  </span>
                                 )}
                                 {trimmedRuang && (
                                   <button
@@ -3542,28 +3315,11 @@ export function FormOperatorPage({
                                         ];
                                       });
                                     }}
-                                    className="text-[11px] font-semibold text-[#0D6EFD] hover:underline"
+                                    className="text-[11px] font-semibold text-[#0D6EFD] hover:underline block"
                                   >
-                                    + Daftarkan &ldquo;{trimmedRuang}&rdquo; ke Tab 3
+                                    + Daftarkan &ldquo;{trimmedRuang}&rdquo; ke Daftar Ruang
                                   </button>
                                 )}
-                              </td>
-                              <td className="py-1.5 px-2">
-                                <input
-                                  type="text"
-                                  value={row.kelompokKeahlian}
-                                  onChange={(e) =>
-                                    setPeralatan((prev) =>
-                                      prev.map((p) =>
-                                        p.id === row.id
-                                          ? { ...p, kelompokKeahlian: e.target.value }
-                                          : p
-                                      )
-                                    )
-                                  }
-                                  placeholder="Umum / TIK..."
-                                  className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:border-[#0D6EFD] outline-none"
-                                />
                               </td>
                               <td className="py-1.5 px-2">
                                 <input

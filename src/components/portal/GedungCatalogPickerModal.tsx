@@ -20,6 +20,7 @@ export const GedungCatalogPickerModal: React.FC<GedungCatalogPickerModalProps> =
 }) => {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
+  const [customRoom, setCustomRoom] = useState('');
 
   const catalog = useMemo(() => getGedungCatalogByJenjang(jenjang), [jenjang]);
 
@@ -70,16 +71,39 @@ export const GedungCatalogPickerModal: React.FC<GedungCatalogPickerModalProps> =
     }
   };
 
+  const handleAddCustom = () => {
+    const clean = customRoom.trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (existingSet.has(key) || selected.some((s) => s.trim().toLowerCase() === key)) {
+      setCustomRoom('');
+      return;
+    }
+    setSelected((prev) => [...prev, clean]);
+    setCustomRoom('');
+  };
+
   const handleConfirm = () => {
-    if (selected.length === 0) return;
-    onAddRooms(selected);
+    const cleanCustom = customRoom.trim();
+    const finalList = [...selected];
+    if (
+      cleanCustom &&
+      !existingSet.has(cleanCustom.toLowerCase()) &&
+      !finalList.some((s) => s.trim().toLowerCase() === cleanCustom.toLowerCase())
+    ) {
+      finalList.push(cleanCustom);
+    }
+    if (finalList.length === 0) return;
+    onAddRooms(finalList);
     setSelected([]);
+    setCustomRoom('');
     setQuery('');
     onClose();
   };
 
   const handleClose = () => {
     setSelected([]);
+    setCustomRoom('');
     setQuery('');
     onClose();
   };
@@ -103,8 +127,8 @@ export const GedungCatalogPickerModal: React.FC<GedungCatalogPickerModalProps> =
               </h3>
             </div>
             <p className="text-xs text-sky-100/90 mt-1">
-              Centang ruang yang dimiliki sekolah Anda lalu klik Tambahkan. Nama ruang tetap bisa
-              diedit setelah masuk ke tabel.
+              Centang ruang yang dimiliki sekolah Anda lalu klik Tambahkan. Setelah masuk ke tabel,
+              peralatan langsung diinput pada masing-masing baris ruang.
             </p>
           </div>
           <button
@@ -238,7 +262,32 @@ export const GedungCatalogPickerModal: React.FC<GedungCatalogPickerModalProps> =
           )}
         </div>
 
-        {/* Footer */}
+        {/* Optional Custom Room + Footer */}
+        <div className="px-5 py-3 border-t border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
+          <input
+            type="text"
+            value={customRoom}
+            onChange={(e) => setCustomRoom(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddCustom();
+              }
+            }}
+            placeholder="Ruang khusus tidak ada di daftar? Ketik namanya di sini..."
+            className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D6EFD]/25 focus:border-[#0D6EFD]"
+          />
+          <button
+            type="button"
+            disabled={!customRoom.trim()}
+            onClick={handleAddCustom}
+            className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#1F4E78] bg-[#EEF5FC] hover:bg-[#DDEBF8] disabled:opacity-45 border border-[#1F4E78]/20 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Pilih Ruang Ini
+          </button>
+        </div>
+
         <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <p className="text-xs text-slate-600">
             {selected.length > 0 ? (
@@ -260,7 +309,7 @@ export const GedungCatalogPickerModal: React.FC<GedungCatalogPickerModalProps> =
             </button>
             <button
               type="button"
-              disabled={selected.length === 0}
+              disabled={selected.length === 0 && !customRoom.trim()}
               onClick={handleConfirm}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
             >

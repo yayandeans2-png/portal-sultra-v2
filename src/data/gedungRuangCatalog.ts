@@ -16,13 +16,14 @@ const SMA_GEDUNG_CATALOG: GedungCatalogGroup[] = [
       'Ruang Wakil Kepala Sekolah',
       'Ruang Tata Usaha (TU)',
       'Ruang Guru',
-      'Ruang Rapat / Tamu',
+      'Ruang Rapat',
+      'Ruang Tamu',
     ],
   },
   {
     id: 'sma-rkb',
     namaGedung: '2. Gedung Ruang Kelas (RKB - Ruang Kelas Baru / Reguler)',
-    ruang: ['Ruang Kelas X', 'Ruang Kelas XI', 'Ruang Kelas XII'],
+    ruang: ['Ruang Kelas'],
   },
   {
     id: 'sma-perpus',
@@ -68,7 +69,8 @@ const SMA_GEDUNG_CATALOG: GedungCatalogGroup[] = [
     id: 'sma-sanitasi',
     namaGedung: '9. Bangunan Sanitasi & Penunjang Umum',
     ruang: [
-      'Toilet / Kamar Mandi Guru',
+      'Toilet / Kamar Mandi Guru Laki-laki',
+      'Toilet / Kamar Mandi Guru Perempuan',
       'Toilet / Kamar Mandi Siswa Laki-laki',
       'Toilet / Kamar Mandi Siswa Perempuan',
       'Gudang Umum',
@@ -87,13 +89,14 @@ const SMK_GEDUNG_CATALOG: GedungCatalogGroup[] = [
       'Ruang Wakil Kepala Sekolah',
       'Ruang Tata Usaha (TU)',
       'Ruang Guru',
-      'Ruang Rapat / Tamu',
+      'Ruang Rapat',
+      'Ruang Tamu',
     ],
   },
   {
     id: 'smk-kelas',
     namaGedung: '2. Gedung Ruang Kelas Teori',
-    ruang: ['Ruang Kelas X', 'Ruang Kelas XI', 'Ruang Kelas XII / XIII (Program 4 Tahun)'],
+    ruang: ['Ruang Kelas'],
   },
   {
     id: 'smk-perpus',
@@ -110,21 +113,80 @@ const SMK_GEDUNG_CATALOG: GedungCatalogGroup[] = [
     ],
   },
   {
-    id: 'smk-rps',
-    namaGedung: '5. Gedung RPS (Ruang Praktik Siswa) — Sesuai Konsentrasi Keahlian',
-    catatan:
-      'Termasuk sub-ruang di dalam setiap RPS: Area Kerja Praktik Utama, Ruang Instruktur/Guru, Ruang Penyimpanan Alat/Bahan (Toolman), dan Ruang Ganti/Toilet Praktik.',
+    id: 'smk-rps-manufaktur',
+    namaGedung: '5A. RPS Teknologi Manufaktur & Rekayasa',
     ruang: [
-      'RPS Teknologi Manufaktur & Rekayasa (Otomotif, Pemesinan, Pengelasan, Elektronika, Ketenagalistrikan)',
-      'RPS Energi & Pertambangan (Energi Terbarukan, Geologi Pertambangan)',
-      'RPS Teknologi Konstruksi & Properti (DPIB, Konstruksi & Perumahan)',
-      'RPS Teknologi Informasi (TKJ, RPL, DKV)',
-      'RPS Kesehatan & Pekerjaan Sosial (Keperawatan, Farmasi, Teknologi Lab Medik)',
-      'RPS Agribisnis & Agriteknologi (Tanaman, Ternak, Perikanan, Pengolahan Hasil Pertanian)',
-      'RPS Kemaritiman (Nautika Kapal, Teknika Kapal)',
-      'RPS Bisnis & Manajemen (Akuntansi, Manajemen Perkantoran, Pemasaran / Bisnis Digital)',
-      'RPS Pariwisata (Perhotelan / Edotel, Kuliner, Usaha Layanan Pariwisata, Tata Kecantikan)',
-      'RPS Seni & Ekonomi Kreatif (Busana, Seni Rupa / Kriya, Broadcasting & Perfilman)',
+      'RPS Otomotif',
+      'RPS Pemesinan',
+      'RPS Pengelasan',
+      'RPS Elektronika',
+      'RPS Ketenagalistrikan',
+    ],
+  },
+  {
+    id: 'smk-rps-energi',
+    namaGedung: '5B. RPS Energi & Pertambangan',
+    ruang: ['RPS Energi Terbarukan', 'RPS Geologi Pertambangan'],
+  },
+  {
+    id: 'smk-rps-konstruksi',
+    namaGedung: '5C. RPS Teknologi Konstruksi & Properti',
+    ruang: ['RPS Desain Pemodelan & Informasi Bangunan (DPIB)', 'RPS Konstruksi & Perumahan'],
+  },
+  {
+    id: 'smk-rps-ti',
+    namaGedung: '5D. RPS Teknologi Informasi',
+    ruang: [
+      'RPS Teknik Komputer & Jaringan (TKJ)',
+      'RPS Rekayasa Perangkat Lunak (RPL)',
+      'RPS Desain Komunikasi Visual (DKV)',
+    ],
+  },
+  {
+    id: 'smk-rps-kesehatan',
+    namaGedung: '5E. RPS Kesehatan & Pekerjaan Sosial',
+    ruang: ['RPS Keperawatan', 'RPS Farmasi', 'RPS Teknologi Laboratorium Medik'],
+  },
+  {
+    id: 'smk-rps-agribisnis',
+    namaGedung: '5F. RPS Agribisnis & Agriteknologi',
+    ruang: [
+      'RPS Agribisnis Tanaman',
+      'RPS Agribisnis Ternak',
+      'RPS Agribisnis Perikanan',
+      'RPS Pengolahan Hasil Pertanian',
+    ],
+  },
+  {
+    id: 'smk-rps-kemaritiman',
+    namaGedung: '5G. RPS Kemaritiman',
+    ruang: ['RPS Nautika Kapal', 'RPS Teknika Kapal'],
+  },
+  {
+    id: 'smk-rps-bisnis',
+    namaGedung: '5H. RPS Bisnis & Manajemen',
+    ruang: ['RPS Akuntansi', 'RPS Manajemen Perkantoran', 'RPS Pemasaran / Bisnis Digital'],
+  },
+  {
+    id: 'smk-rps-pariwisata',
+    namaGedung: '5I. RPS Pariwisata',
+    ruang: [
+      'RPS Perhotelan / Edotel',
+      'RPS Kuliner',
+      'RPS Usaha Layanan Pariwisata',
+      'RPS Tata Kecantikan',
+    ],
+  },
+  {
+    id: 'smk-rps-seni',
+    namaGedung: '5J. RPS Seni & Ekonomi Kreatif',
+    ruang: ['RPS Busana', 'RPS Seni Rupa / Kriya', 'RPS Broadcasting & Perfilman'],
+  },
+  {
+    id: 'smk-rps-subruang',
+    namaGedung: '5K. Sub-Ruang Penunjang RPS',
+    catatan: 'Sub-ruang pendukung yang berada di dalam area Ruang Praktik Siswa (RPS).',
+    ruang: [
       'Sub-Ruang RPS: Area Kerja Praktik Utama',
       'Sub-Ruang RPS: Ruang Instruktur / Guru',
       'Sub-Ruang RPS: Ruang Penyimpanan Alat/Bahan (Toolman)',
@@ -156,7 +218,8 @@ const SMK_GEDUNG_CATALOG: GedungCatalogGroup[] = [
     id: 'smk-sanitasi',
     namaGedung: '9. Bangunan Sanitasi & Penunjang Umum',
     ruang: [
-      'Toilet / Kamar Mandi Guru',
+      'Toilet / Kamar Mandi Guru Laki-laki',
+      'Toilet / Kamar Mandi Guru Perempuan',
       'Toilet / Kamar Mandi Siswa Laki-laki',
       'Toilet / Kamar Mandi Siswa Perempuan',
       'Gudang Umum',
@@ -181,7 +244,7 @@ const SLB_GEDUNG_CATALOG: GedungCatalogGroup[] = [
     id: 'slb-kelas',
     namaGedung: '2. Gedung Ruang Kelas (Per Jenjang & Kekhususan)',
     catatan:
-      'Nama ruang dapat dirinci kembali setelah ditambahkan berdasarkan ketunaan (A/Tunanetra, B/Tunarungu, C/Tunagrahita, D/Tunadaksa, Autis).',
+      'Bila perlu dirinci per ketunaan (A/Tunanetra, B/Tunarungu, C/Tunagrahita, D/Tunadaksa, Autis), tambahkan lewat kolom nama ruang lainnya di bawah.',
     ruang: ['Ruang Kelas TKLB', 'Ruang Kelas SDLB', 'Ruang Kelas SMPLB', 'Ruang Kelas SMALB'],
   },
   {
@@ -245,7 +308,8 @@ const SLB_GEDUNG_CATALOG: GedungCatalogGroup[] = [
     id: 'slb-sanitasi',
     namaGedung: '10. Bangunan Sanitasi & Penunjang Umum (Aksesibel Disabilitas)',
     ruang: [
-      'Toilet / Kamar Mandi Guru',
+      'Toilet / Kamar Mandi Guru Laki-laki',
+      'Toilet / Kamar Mandi Guru Perempuan',
       'Toilet / Kamar Mandi Siswa Laki-laki (Ramah Kursi Roda)',
       'Toilet / Kamar Mandi Siswa Perempuan (Ramah Kursi Roda)',
       'Gudang Peralatan Terapi & Keterampilan',
@@ -263,4 +327,15 @@ export function getGedungCatalogByJenjang(jenjang: Jenjang): GedungCatalogGroup[
 
 export function getAllGedungRuangNamesByJenjang(jenjang: Jenjang): string[] {
   return getGedungCatalogByJenjang(jenjang).flatMap((g) => g.ruang);
+}
+
+export function getGedungGroupNameByRoom(jenjang: Jenjang, roomName: string): string | null {
+  const key = (roomName || '').trim().toLowerCase();
+  if (!key) return null;
+  for (const group of getGedungCatalogByJenjang(jenjang)) {
+    if (group.ruang.some((r) => r.trim().toLowerCase() === key)) {
+      return group.namaGedung.replace(/^\d+[A-Z]?\.\s*/, '');
+    }
+  }
+  return null;
 }
