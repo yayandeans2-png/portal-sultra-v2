@@ -22,8 +22,8 @@ const SMA_GEDUNG_CATALOG: GedungCatalogGroup[] = [
   },
   {
     id: 'sma-rkb',
-    namaGedung: '2. Gedung Ruang Kelas (RKB - Ruang Kelas Baru / Reguler)',
-    ruang: ['Ruang Kelas'],
+    namaGedung: '2. Gedung Ruang Teori / Kelas (RKB - Reguler)',
+    ruang: ['Ruang Teori / Kelas'],
   },
   {
     id: 'sma-perpus',
@@ -95,8 +95,8 @@ const SMK_GEDUNG_CATALOG: GedungCatalogGroup[] = [
   },
   {
     id: 'smk-kelas',
-    namaGedung: '2. Gedung Ruang Kelas Teori',
-    ruang: ['Ruang Kelas'],
+    namaGedung: '2. Gedung Ruang Teori / Kelas',
+    ruang: ['Ruang Teori / Kelas'],
   },
   {
     id: 'smk-perpus',
